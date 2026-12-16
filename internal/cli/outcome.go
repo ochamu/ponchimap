@@ -15,6 +15,8 @@ const (
 	ok result = iota
 	// partial is a result the user can use although a part of it is missing.
 	partial
+	// lintFailed means the input is usable but a warning matched --fail-on.
+	lintFailed
 	// inputError is a failure the user ends by correcting the command line or
 	// an input file.
 	inputError
@@ -30,6 +32,7 @@ var endings = [...]struct {
 }{
 	ok:         {"ok", 0},
 	partial:    {"partial", 0},
+	lintFailed: {"error", 1},
 	inputError: {"error", 2},
 	runError:   {"error", 4},
 }
