@@ -129,3 +129,54 @@ func TestLintRefusesAnEmptyModelPath(t *testing.T) {
 		t.Errorf("the diagnostics are %v with the message %q, want one usage.invalid that names --model", codes(out.Diagnostics), d.Message)
 	}
 }
+
+func TestLintFailOnChangesTheExitStatusButKeepsTheDiagnostics(t *testing.T) {
+	hidden := writeFile(t, filepath.Join(t.TempDir(), "view.yaml"), "schema_version: \"0.1\"\nhidden: [w]\n")
+	_, broken := lintCase("broken-view")
+	for _, tc := range []struct {
+		name, view, failOn string
+		code               int
+	}{
+		{"no-view", "", "warning", 0},
+		{"unverified-relation", "", "mismatch", 0},
+		{"unverified-relation", "", "warning", 1},
+		{"coverage-statuses", "", "mismatch", 0},
+		{"coverage-statuses", "", "warning", 1},
+		{"mismatch-on-a-node", "", "error", 0},
+		{"mismatch-on-a-node", "", "warning", 1},
+		{"absent-in-a-complete-read", "", "mismatch", 1},
+		{"mismatch-across-a-slot", hidden, "mismatch", 1},
+		{"mismatch-across-a-slot", broken, "mismatch", 2},
+		{"mismatch-across-a-slot", broken, "warning", 2},
+	} {
+		t.Run(fmt.Sprintf("%s/%s/exit%d", tc.name, tc.failOn, tc.code), func(t *testing.T) {
+			model, _ := lintCase(tc.name)
+			args := []string{"lint", "--model", model, "--view", tc.view, "--json"}
+			normal := run(args...)
+			got := run(append(args, "--fail-on", tc.failOn)...)
+			want := machine(t, normal.stdout)
+			if tc.code == 1 {
+				want.Status = "error"
+				if !strings.HasPrefix(got.stderr, normal.stderr) || !strings.Contains(got.lastLine(), "--fail-on "+tc.failOn) {
+					t.Errorf("expected the diagnostics, count and reason for the failure:\n%s", got.stderr)
+				}
+			} else if got != normal {
+				t.Errorf("the flag changed the output despite no failure by warning:\n%s", got.stderr)
+			}
+			if got.code != tc.code || !reflect.DeepEqual(machine(t, got.stdout), want) {
+				t.Errorf("exit code %d, want %d and unchanged diagnostics:\n%s", got.code, tc.code, got.stdout)
+			}
+		})
+	}
+}
+
+func TestLintFailOnRejectsUnknownConditionsBeforeReadingAnyFiles(t *testing.T) {
+	for _, value := range []string{"", "warnings", "unknown"} {
+		a := run("lint", "--fail-on", value, "--model", "does-not-exist.json", "--json")
+		assertRefused(t, value, a)
+		out := machine(t, a.stdout)
+		if d := only(t, out.Diagnostics, "usage.invalid"); !strings.Contains(d.Message, "fail-on") || len(out.Diagnostics) != 1 {
+			t.Errorf("expected a usage diagnostic for --fail-on, got %v", out.Diagnostics)
+		}
+	}
+}

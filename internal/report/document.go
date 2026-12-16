@@ -14,17 +14,17 @@ type document struct {
 }
 
 type section struct {
+	key     string
 	heading string
 	lead    string
 	lines   []line
 	items   []item
 }
 
-// item is the one place that describes a node, an edge, or a group. id is
-// the ID of that element, and the link target of the item.
 type item struct {
-	id, heading string
-	lines       []line
+	anchor, heading                 string
+	entry                           entry
+	lines, state, display, evidence []line
 }
 
 type line struct {
@@ -115,8 +115,11 @@ func (d *document) markdown() []byte {
 			writeLines(&b, sec.lines, "")
 		}
 		for _, it := range sec.items {
-			fmt.Fprintf(&b, "\n%s\n\n### %s\n\n", anchorTag(it.id), plain(it.heading))
+			fmt.Fprintf(&b, "\n%s\n\n### %s\n\n", anchorTag(it.anchor), plain(it.heading))
 			writeLines(&b, it.lines, "")
+			writeLines(&b, it.state, "")
+			writeLines(&b, it.display, "")
+			writeLines(&b, it.evidence, "")
 		}
 	}
 	return b.Bytes()

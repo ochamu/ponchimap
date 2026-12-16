@@ -17,6 +17,8 @@ type Options struct {
 	// caller names it and keeps it, so that the same scene and options give
 	// the same bytes. ELK has no seed and ignores it.
 	Seed int64
+	// WithMap also locates the scene elements for a clickable figure.
+	WithMap bool
 }
 
 type Renderer interface {
@@ -29,6 +31,7 @@ const FullPNGScale = 2
 
 type Result struct {
 	SVG []byte
+	Map ImageMap
 	// PNG is the figure at PNGScale times the width and height of the SVG.
 	// An engine limits how large a PNG it draws. A figure it cannot draw at
 	// FullPNGScale gets a PNG at scale 1, and a figure it cannot draw at
@@ -42,6 +45,28 @@ type Result struct {
 	// a PNG at FullPNGScale, and when the engine's reason is not one of its
 	// limits: that text may quote the figure.
 	PNGLimit string
+}
+
+// ImageMap uses the coordinate system of the drawing, including its padding.
+// Areas follow paint order, so a card takes precedence over a group behind it.
+type ImageMap struct {
+	ViewBox string
+	Areas   []Area
+}
+
+// Area locates a group, card or labelled line. A line has both its path
+// and the rectangle of its label so readers can select either one.
+type Area struct {
+	ID   string
+	Rect *Rectangle
+	Path string
+}
+
+type Rectangle struct {
+	X      float64 `xml:"x,attr"`
+	Y      float64 `xml:"y,attr"`
+	Width  float64 `xml:"width,attr"`
+	Height float64 `xml:"height,attr"`
 }
 
 // MissingGlyphError says the fonts have no glyph for a character of a text

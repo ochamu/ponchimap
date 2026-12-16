@@ -192,7 +192,7 @@ func TestAnEmptyPathIsRefusedAndTheEarlierFilesStayAsTheyWere(t *testing.T) {
 	sampleModel, _ := lintCase("no-view")
 	modelText := readFile(t, sampleModel)
 	drawWith(t, quickFigure)
-	for _, flag := range []string{"--model", "--output", "--report"} {
+	for _, flag := range []string{"--model", "--output", "--report", "--html"} {
 		t.Run(flag, func(t *testing.T) {
 			// An empty --output is the current directory, so each case runs
 			// in a directory of its own.
@@ -228,6 +228,7 @@ func TestARenderDoesNotReplaceAFigureThatItDidNotWrite(t *testing.T) {
 		svg, png string
 		refused  func(target) string
 	}{
+		"an SVG that quotes the marker": {svg: "<svg><metadata>" + string(figureMark) + "</metadata></svg>", refused: target.svg},
 		"an SVG the user drew": {svg: "<svg xmlns=\"http://www.w3.org/2000/svg\"><title>Our system</title></svg>\n",
 			refused: target.svg},
 		"an SVG the user drew with D2": {svg: `<?xml version="1.0" encoding="utf-8"?><svg xmlns="http://www.w3.org/2000/svg"><svg class="d2-1 d2-svg"></svg></svg>` + "\n",

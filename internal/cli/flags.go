@@ -73,6 +73,18 @@ func addJSONFlag(flags *flag.FlagSet) {
 	flags.Bool("json", false, "write the result as JSON to the standard output")
 }
 
+func addOutputPath(flags *flag.FlagSet, dest *string, name, usage string) {
+	flags.Func(name, usage, func(path string) error {
+		// flag accepts the next option as a filename in "--html --report=dir/file".
+		// That could put a private report outside the intended directory.
+		if path == "" || strings.HasPrefix(path, "-") {
+			return fmt.Errorf("--%s needs a path. Use ./ before a name starting with '-'", name)
+		}
+		*dest = path
+		return nil
+	})
+}
+
 // viewNamed says that the command line has --view. It is known after the
 // flags are parsed.
 func (in *inputFlags) viewNamed() bool {
@@ -106,10 +118,6 @@ type flagPath struct {
 	flag, what, path string
 }
 
-// unnamed is the outcome that refuses the first flag whose path is empty.
-// Without such a flag, stop is false. A shell variable that is empty gives an
-// empty path, as in --report "$REPORT", and no later check sees it: joined
-// with a file name, an empty --output is the current directory.
 func unnamed(paths ...flagPath) (o outcome, stop bool) {
 	for _, p := range paths {
 		if p.path == "" {

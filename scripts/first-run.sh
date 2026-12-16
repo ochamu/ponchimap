@@ -1,6 +1,6 @@
 #!/bin/sh
-# Runs the sample route of the README in a new folder: init, the findings of
-# examples/first-run, import, lint, and render. It fails when a command fails,
+# Compares the offline demo with init, the findings of examples/first-run,
+# import, lint, and render in another folder. It fails when a command fails,
 # when lint reports anything on the sample, when a file the README names is not
 # made, when the PNG is not the one the README links to, or when a second
 # import and render change a file.
@@ -22,6 +22,8 @@ else
 	(cd "$repo" && go build -o "$tool" ./cmd/ponchimap)
 fi
 
+cd "$work"
+"$tool" demo
 mkdir "$work/app"
 cd "$work/app"
 "$tool" init
@@ -32,12 +34,16 @@ if [ "$said" != "0 errors, 0 warnings" ]; then
 	printf 'first-run: lint reports something on the sample:\n%s\n' "$said" >&2
 	exit 1
 fi
-"$tool" render
+"$tool" render --html report.html
 
-made="docs/architecture/overview.svg docs/architecture/overview.png .ponchimap/model.json .ponchimap/report.md"
+made="docs/architecture/overview.svg docs/architecture/overview.png .ponchimap/model.json .ponchimap/report.md report.html"
 for file in $made; do
 	if [ ! -s "$file" ]; then
 		echo "first-run: $file was not made" >&2
+		exit 1
+	fi
+	if ! cmp -s "$file" "$work/ponchimap-demo/$file"; then
+		echo "first-run: $file differs from the offline demo" >&2
 		exit 1
 	fi
 done
@@ -51,7 +57,7 @@ for file in $made; do
 	cp "$file" "$work/first/$(basename "$file")"
 done
 "$tool" import
-"$tool" render
+"$tool" render --html report.html
 for file in $made; do
 	if ! cmp -s "$file" "$work/first/$(basename "$file")"; then
 		echo "first-run: $file changed in the second run" >&2

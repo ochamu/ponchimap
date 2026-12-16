@@ -12,11 +12,12 @@ import (
 
 // figure finds how the scene shows the elements of the model.
 type figure struct {
-	s      *view.Scene
-	shown  map[string]view.Element
-	nodes  map[string]*view.Node
-	edges  map[string]*view.Edge
-	groups map[string]*view.Group
+	s            *view.Scene
+	shown        map[string]view.Element
+	nodes        map[string]*view.Node
+	edges        map[string]*view.Edge
+	groups       map[string]*view.Group
+	groupAnchors map[string]string
 	// members gives the model nodes drawn in a group or in a group inside
 	// it, in the order of the model.
 	members map[string][]string
@@ -25,10 +26,11 @@ type figure struct {
 	hiddenEnds map[string][]string
 }
 
-func newFigure(s *view.Scene, m *model.Model) *figure {
+func newFigure(s *view.Scene, ix *index) *figure {
+	m := ix.m
 	g := &figure{
 		s: s, shown: map[string]view.Element{}, nodes: map[string]*view.Node{}, edges: map[string]*view.Edge{},
-		groups: map[string]*view.Group{}, members: map[string][]string{}, hiddenEnds: map[string][]string{},
+		groups: map[string]*view.Group{}, groupAnchors: map[string]string{}, members: map[string][]string{}, hiddenEnds: map[string][]string{},
 	}
 	for _, el := range s.Elements {
 		g.shown[el.ID] = el
@@ -40,7 +42,9 @@ func newFigure(s *view.Scene, m *model.Model) *figure {
 		g.edges[s.Edges[i].ID] = &s.Edges[i]
 	}
 	for i := range s.Groups {
-		g.groups[s.Groups[i].ID] = &s.Groups[i]
+		id := s.Groups[i].ID
+		g.groups[id] = &s.Groups[i]
+		g.groupAnchors[id] = ix.groupAnchor(id)
 	}
 	for _, n := range m.Nodes {
 		for _, group := range g.around(n.ID) {
@@ -55,6 +59,15 @@ func newFigure(s *view.Scene, m *model.Model) *figure {
 		}
 	}
 	return g
+}
+
+// Group IDs may match evidence or coverage IDs. Split groups can also be
+// named finding_2, but neither the model nor a split group can contain "__".
+func (ix *index) groupAnchor(id string) string {
+	if _, taken := ix.evidence[id]; taken || ix.coverage[id] != nil || strings.HasPrefix(id, "finding_") {
+		return "group__" + id
+	}
+	return id
 }
 
 // around returns the groups the figure draws a model node in, innermost
@@ -72,7 +85,7 @@ func (g *figure) around(nodeID string) []*view.Group {
 }
 
 func (g *figure) groupRef(group *view.Group) inline {
-	return link(group.ID).text(" " + group.Label)
+	return linkAs(group.ID, g.groupAnchors[group.ID]).text(" " + group.Label)
 }
 
 func (g *figure) describe(template string, el view.Element) string {
@@ -100,26 +113,25 @@ func (g *figure) drawn(id string) line {
 	return labelled("図での表示", body)
 }
 
-func states(a *view.Assessment, id string) []inline {
+func states(ix *index, a *view.Assessment, id string) []inline {
 	var out []inline
 	for i, f := range a.Findings {
 		if slices.Contains(f.About, id) {
 			out = append(out, text(f.Kind().Label()+"。"+sentence(f)+"（").add(linkAs(detailLabel, findingAnchor(i+1))).text("）"))
 		}
 	}
+	if unbacked(ix, a, id) {
+		out = append(out, text(weakStateText))
+	}
+	if len(out) == 0 {
+		out = []inline{text(noStateText)}
+	}
 	return out
 }
 
 func stateRows(ix *index, a *view.Assessment, id string) []line {
-	found := states(a, id)
-	if unbacked(ix, a, id) {
-		found = append(found, text(weakStateText))
-	}
-	if len(found) == 0 {
-		found = []inline{text(noStateText)}
-	}
 	var out []line
-	for _, said := range found {
+	for _, said := range states(ix, a, id) {
 		out = append(out, labelled("状態", said))
 	}
 	return out
@@ -157,7 +169,15 @@ func prose(attrs map[string]any, key string) (said string, rest map[string]any) 
 
 func nodeItem(ix *index, a *view.Assessment, g *figure, n *model.Node) item {
 	role, attributes := prose(n.Attributes, roleAttribute)
-	it := item{id: n.ID, heading: n.ID + " " + ix.name(n.ID)}
+	it := item{anchor: n.ID, heading: n.ID + " " + ix.name(n.ID)}
+	category, _ := n.Attributes["category"].(string)
+	it.entry = entry{Kind: "node", Name: ix.name(n.ID), Detail: role, Icon: category, At: g.shown[n.ID].At, Marks: a.Kinds(n.ID)}
+	if card := g.nodes[it.entry.At]; card != nil {
+		it.entry.Label = card.Title
+		if card.ID == n.ID {
+			it.entry.Detail = card.Role
+		}
+	}
 	it.lines = slices.Concat(
 		rows(
 			"種別", named(nodeKindNames, n.Kind),
@@ -168,15 +188,17 @@ func nodeItem(ix *index, a *view.Assessment, g *figure, n *model.Node) item {
 		// their keys are, and the report prints identifiers.
 		row("識別情報", pairs(n.Identity)),
 		row("属性", keyed(attributes, model.InNodeAttributes)),
-		stateRows(ix, a, n.ID),
-		[]line{g.drawn(n.ID)},
-		namingRows(ix, n.ID),
 	)
+	it.state = stateRows(ix, a, n.ID)
+	it.display = append([]line{g.drawn(n.ID)}, namingRows(ix, n.ID)...)
 	for _, group := range g.around(n.ID) {
-		it.lines = append(it.lines, labelled("所属", g.membership(group, n)))
+		it.display = append(it.display, labelled("所属", g.membership(group, n)))
+	}
+	if ids := ix.connections[n.ID]; len(ids) > 0 {
+		it.display = append(it.display, labelled("この要素につながる関係", ix.elements(ids)))
 	}
 	for i := range n.Evidence {
-		it.lines = append(it.lines, ix.evidenceLine(&n.Evidence[i]))
+		it.evidence = append(it.evidence, ix.evidenceLine(&n.Evidence[i]))
 	}
 	return it
 }
@@ -201,7 +223,12 @@ func (g *figure) membership(group *view.Group, n *model.Node) inline {
 
 func edgeItem(ix *index, a *view.Assessment, g *figure, e *model.Edge) item {
 	purpose, attributes := prose(e.Attributes, purposeAttribute)
-	it := item{id: e.ID, heading: e.ID + " " + ix.name(e.ID)}
+	it := item{anchor: e.ID, heading: e.ID + " " + ix.name(e.ID)}
+	it.entry = entry{Kind: "edge", Name: ix.name(e.From) + " → " + ix.name(e.To), Detail: cmp.Or(purpose, relationNames[e.Relation]), At: g.shown[e.ID].At, Marks: a.Kinds(e.ID)}
+	if edge := g.edges[it.entry.At]; edge != nil {
+		it.entry.Label = edge.Label
+		it.entry.Detail = edge.Label
+	}
 	it.lines = slices.Concat(
 		rows("関係の種類", named(relationNames, e.Relation)),
 		[]line{labelled("接続元", ix.element(e.From)), labelled("接続先", ix.element(e.To))},
@@ -211,18 +238,18 @@ func edgeItem(ix *index, a *view.Assessment, g *figure, e *model.Edge) item {
 			"目的", purpose,
 		),
 		row("属性", keyed(attributes, model.InEdgeAttributes)),
-		stateRows(ix, a, e.ID),
-		[]line{g.drawn(e.ID)},
-		namingRows(ix, e.ID),
 	)
+	it.state = stateRows(ix, a, e.ID)
+	it.display = append([]line{g.drawn(e.ID)}, namingRows(ix, e.ID)...)
 	for i := range e.Evidence {
-		it.lines = append(it.lines, ix.evidenceLine(&e.Evidence[i]))
+		it.evidence = append(it.evidence, ix.evidenceLine(&e.Evidence[i]))
 	}
 	return it
 }
 
 func groupItem(ix *index, g *figure, group *view.Group) item {
-	it := item{id: group.ID, heading: group.ID + " " + group.Label}
+	it := item{anchor: g.groupAnchors[group.ID], heading: group.ID + " " + group.Label}
+	it.entry = entry{ID: group.ID, Kind: "group", Name: group.Label, Detail: groupKindNames[group.Kind], At: group.ID, Label: group.Label}
 	it.lines = rows("種別", groupKindNames[group.Kind])
 	if parent := g.groups[group.ParentID]; parent != nil {
 		it.lines = append(it.lines, labelled("外側のグループ", g.groupRef(parent)))
@@ -260,10 +287,7 @@ func omittedLines(ix *index, a *view.Assessment, g *figure) []line {
 			continue
 		}
 		why := g.describe(cmp.Or(t.omitted, t.drawn), el)
-		said := states(a, el.ID)
-		if len(said) == 0 {
-			said = []inline{text(noStateText)}
-		}
+		said := states(ix, a, el.ID)
 		out = append(out, line{body: text(t.omittedAs + ": ").add(ix.element(el.ID)).text("。" + why + "。状態: ").add(joined(said, "。"))})
 	}
 	return out

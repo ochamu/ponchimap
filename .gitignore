@@ -1,2 +1,5 @@
 # The command, when "go build ./cmd/ponchimap" is run here.
 /ponchimap
+
+# The offline example created by "go run ./cmd/ponchimap demo".
+/ponchimap-demo/

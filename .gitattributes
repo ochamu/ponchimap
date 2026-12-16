@@ -1,0 +1,4 @@
+# Tests compare fixtures and embedded files byte for byte, including on Windows.
+* text=auto eol=lf
+*.png binary
+*.ttf binary

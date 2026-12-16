@@ -83,7 +83,7 @@ func unbacked(ix *index, a *view.Assessment, id string) bool {
 }
 
 func (st state) mismatchSection() section {
-	sec := section{heading: "食い違い", lead: mismatchLeadText, lines: st.mismatches}
+	sec := section{key: "mismatches", heading: "食い違い", lead: mismatchLeadText, lines: st.mismatches}
 	if len(sec.lines) == 0 {
 		sec.lead = noMismatchText
 	}
@@ -91,7 +91,7 @@ func (st state) mismatchSection() section {
 }
 
 func (st state) unconfirmedSection() section {
-	sec := section{heading: "未確認の点", lines: slices.Concat(st.unverified, st.unbacked, st.unlisted)}
+	sec := section{key: "unconfirmed", heading: "未確認の点", lines: slices.Concat(st.unverified, st.unbacked, st.unlisted)}
 	if len(sec.lines) == 0 {
 		sec.lead = noUnconfirmedText
 	}
@@ -99,16 +99,13 @@ func (st state) unconfirmedSection() section {
 }
 
 func (st state) coverageSection() section {
-	sec := section{heading: "調査範囲", lead: coverageLeadText, lines: slices.Concat(st.asked, st.coverage)}
+	sec := section{key: "coverage", heading: "調査範囲", lead: coverageLeadText, lines: slices.Concat(st.asked, st.coverage)}
 	if len(st.coverage) == 0 {
 		sec.lead += noCoverageText
 	}
 	return sec
 }
 
-// findingAnchor is the link target of the entry of the nth finding of the
-// assessment, counted from 1. A model ID holds no underscore and a boundary
-// ID opens with bd_, so it is none of them.
 func findingAnchor(n int) string { return fmt.Sprintf("finding_%d", n) }
 
 // hasUnit reports whether the finding is about a unit that coverage applies

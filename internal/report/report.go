@@ -1,7 +1,7 @@
 // Package report builds the evidence report that goes with one diagram: what
 // every node, edge, and group is, which evidence backs it, what is unverified
 // or disagrees, how far the investigation got, and how the figure shows each
-// element. Build decides what the report says, and Markdown lays it out.
+// element. Markdown and HTML lay out the same evidence and links.
 package report
 
 import (
@@ -12,7 +12,10 @@ import (
 	"github.com/ochamu/ponchimap/internal/view"
 )
 
-type Report struct{ doc document }
+type Report struct {
+	doc                document
+	title, environment string
+}
 
 // Drawing is how the figure that the report goes with was drawn: the layout
 // it was placed with, and whether a view config was given.
@@ -27,20 +30,20 @@ func Build(m *model.Model, s *view.Scene, d Drawing) *Report {
 	ix := newIndex(m)
 	a := s.Assessment
 	st := readState(ix, a)
-	fig := newFigure(s, m)
+	fig := newFigure(s, ix)
 
-	elements := section{heading: "構成要素"}
+	elements := section{key: "nodes", heading: "構成要素"}
 	for i := range m.Nodes {
 		elements.items = append(elements.items, nodeItem(ix, a, fig, &m.Nodes[i]))
 	}
 	for i := range s.Groups {
 		elements.items = append(elements.items, groupItem(ix, fig, &s.Groups[i]))
 	}
-	relations := section{heading: "関係とデータの流れ"}
+	relations := section{key: "edges", heading: "関係とデータの流れ"}
 	for i := range m.Edges {
 		relations.items = append(relations.items, edgeItem(ix, a, fig, &m.Edges[i]))
 	}
-	omitted := section{heading: "図に載せなかったもの", lines: omittedLines(ix, a, fig)}
+	omitted := section{key: "omitted", heading: "図に載せなかったもの", lines: omittedLines(ix, a, fig)}
 	if len(omitted.lines) == 0 {
 		omitted.lead = noOmittedText
 	}
@@ -49,14 +52,15 @@ func Build(m *model.Model, s *view.Scene, d Drawing) *Report {
 	if s.Title != "" {
 		title += ": " + s.Title
 	}
-	return &Report{document{title: title, preamble: preambleText, sections: []section{
+	doc := document{title: title, preamble: preambleText, sections: []section{
 		overview(m, s, st, len(omitted.lines)),
 		elements, relations,
 		st.mismatchSection(), st.unconfirmedSection(),
 		omitted,
 		st.coverageSection(),
 		redraw(d),
-	}}}
+	}}
+	return &Report{doc: doc, title: s.Title, environment: m.Target.Environment}
 }
 
 // Markdown gives the same bytes for the same input.
@@ -68,7 +72,7 @@ func overview(m *model.Model, s *view.Scene, st state, omitted int) section {
 		groups[g.Kind]++
 	}
 	count := func(n int) string { return fmt.Sprintf("%d件", n) }
-	return section{heading: "概要", lines: rows(
+	return section{key: "overview", heading: "概要", lines: rows(
 		"対象リポジトリ", m.Target.Repository,
 		"主題の環境", m.Target.Environment,
 		"調査時点", surveyed(m),
@@ -131,7 +135,7 @@ func redraw(d Drawing) section {
 	if d.View {
 		files = "モデルと表示設定"
 	}
-	return section{heading: "再描画", lines: rows(
+	return section{key: "redraw", heading: "再描画", lines: rows(
 		"配置", layout,
 		"再描画に必要なファイル", files+"。"+redrawText,
 	)}
