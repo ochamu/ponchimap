@@ -326,7 +326,7 @@ func TestHelpShowsEveryCommandOfTheTable(t *testing.T) {
 
 func TestACommandWithHShowsItsFlags(t *testing.T) {
 	inputFlags := []string{"--model", "--view", "--json"}
-	renderFlags := []string{"--output", "--report", "--engine", "--direction", "--seed", "--reroll"}
+	renderFlags := []string{"--output", "--report", "--html", "--engine", "--direction", "--seed", "--reroll"}
 	defaults := []string{".ponchimap/model.json", "architecture.view.yaml", "docs/architecture", ".ponchimap/report.md"}
 
 	render := run("render", "-h")
@@ -352,6 +352,23 @@ func TestACommandWithHShowsItsFlags(t *testing.T) {
 		if strings.Contains(lint.stdout, other) {
 			t.Errorf("lint -h shows %s, a flag of render:\n%s", other, lint.stdout)
 		}
+	}
+}
+
+func TestHelpForACommandShowsItsFlagsWithoutRunningIt(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, c := range commands {
+		if got, want := run("help", c.name), run(c.name, "-h"); got != want || got.code != 0 {
+			t.Errorf("help %s: got %+v, want %+v", c.name, got, want)
+		}
+	}
+	a := run("help", "demo", "--json")
+	if a.stderr != run("demo", "-h").stdout || machine(t, a.stdout).Status != "ok" {
+		t.Error("help demo --json should keep help text out of the JSON result")
+	}
+	assertRefused(t, "help for an unknown command", run("help", "unknown"))
+	if exists("ponchimap-demo") || len(snapshot(t, ".")) != 0 {
+		t.Error("asking for help made files or a demo")
 	}
 }
 

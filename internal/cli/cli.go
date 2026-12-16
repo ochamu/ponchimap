@@ -31,9 +31,10 @@ type command struct {
 // Adding a command adds an entry here and a file with its run function.
 var commands = []command{
 	{"init", "set up the workspace, a view config to start from, the .gitignore entry, and the Skill for coding agents", runInit},
+	{"demo", "try the bundled example offline in a new directory", runDemo},
 	{"import", "take findings and supplements into the model", runImport},
-	{"lint", "check the model and the view config", runLint},
-	{"render", "check, then save the figure and the report", runRender},
+	{"lint", "check the model and view config, optionally failing on mismatches or warnings", runLint},
+	{"render", "save the diagram and evidence report, with optional interactive HTML", runRender},
 	{"version", "print the versions of the tool, D2, and Go", runVersion},
 }
 
@@ -82,6 +83,9 @@ func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) (o o
 		return refused("no command is given")
 	}
 	name, rest := args[0], args[1:]
+	if name == "help" && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		name, rest = rest[0], []string{"-h"}
+	}
 	switch name {
 	case "help", "-h", "-help", "--help":
 		io.WriteString(stdout, usage())
@@ -107,12 +111,13 @@ func panicText(v any) string {
 
 func usage() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s leaves a diagram of the infrastructure an app uses, and a report, in the repository.\n\n", tool)
+	fmt.Fprintf(&b, "%s draws the cloud services an app uses and traces each connection to its evidence.\n\n", tool)
 	fmt.Fprintf(&b, "Usage:\n  %s <command> [flags]\n\nCommands:\n", tool)
 	for _, c := range commands {
 		fmt.Fprintf(&b, "  %-8s %s\n", c.name, c.summary)
 	}
-	fmt.Fprintf(&b, "  %-8s %s\n", "help", "print this text")
-	fmt.Fprintf(&b, "\nRun \"%s <command> -h\" for the flags of a command.\n", tool)
+	fmt.Fprintf(&b, "  %-8s %s\n", "help", "show this list or the flags for a command")
+	fmt.Fprintf(&b, "\nTry \"%s demo\" without an agent or cloud account.\n", tool)
+	fmt.Fprintf(&b, "Run \"%s help <command>\" or \"%s <command> -h\" for command flags.\n", tool, tool)
 	return b.String()
 }
