@@ -1,0 +1,146 @@
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'sha256-{{digest}}'; base-uri 'none'; form-action 'none'">
+<title>{{.Title}} · ponchimap</title>
+<style>{{css}}</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="#home" aria-label="ponchimap 一覧">
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+      <rect width="28" height="28" rx="7" fill="#006b61"/>
+      <path stroke="white" stroke-width="1.7" fill="none" d="M8 21V8h7a5 5 0 0 1 0 10H8"/>
+      <g fill="white"><circle cx="8" cy="8" r="2.7"/><circle cx="8" cy="19" r="2.7"/><circle cx="20" cy="13" r="2.7"/></g>
+    </svg>ponchimap
+  </a>
+  <h1>{{.Title}}</h1>
+  <span class="environment">{{.Environment}}</span>
+  <span class="privacy" title="{{.Preamble}}">
+    <svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">
+      <rect x="4" y="9" width="12" height="9" rx="2"/><path d="M6.5 9V6a3.5 3.5 0 1 1 7 0v3M10 12v3"/>
+    </svg>識別子を含むため共有注意
+  </span>
+</header>
+<main>
+  <section class="canvas" aria-label="構成図">
+    <div class="toolbar">
+      <strong>構成図</strong>
+      <span class="hint">カード・線・枠を選ぶと根拠が開きます</span>
+      <div class="tools interactive">
+        <button id="out" aria-label="縮小">−</button>
+        <output id="scale" aria-label="表示倍率"></output>
+        <button id="in" aria-label="拡大">＋</button>
+        <button id="fit">全体表示</button>
+      </div>
+    </div>
+    <div id="viewport" tabindex="0" aria-label="構成図の表示範囲">
+      <div id="sheet">
+        <img src="{{.SVG}}" alt="{{.Title}}の構成図" draggable="false">
+        <svg id="overlay" viewBox="{{.ViewBox}}" aria-label="図から根拠を開く">
+        {{range .Areas}}
+          <a id="area_{{.ID}}" href="#{{.Target}}" aria-label="{{.Title}}">
+            <title>{{.Title}}</title>
+            {{if .Path}}<path d="{{.Path}}"/>{{end}}
+            {{with .Rect}}<rect x="{{.X}}" y="{{.Y}}" width="{{.Width}}" height="{{.Height}}" rx="7"/>{{end}}
+          </a>
+        {{end}}
+        </svg>
+      </div>
+    </div>
+  </section>
+  <section id="reader" aria-label="根拠レポート">
+    <nav aria-label="レポート内の移動">
+      <a href="#home">一覧</a>
+      <a href="#s_mismatches">不一致 <span {{if .Mismatches}}class="mismatch"{{end}}>{{.Mismatches}}</span></a>
+      <a href="#s_unconfirmed">未確認 <span {{if .Unconfirmed}}class="unverified"{{end}}>{{.Unconfirmed}}</span></a>
+      <a href="#s_coverage">調査範囲</a>
+    </nav>
+    <div id="pages">
+      <section class="panel" id="home" tabindex="-1">
+        <div class="search interactive">
+          <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">
+            <circle cx="8" cy="8" r="5.8"/><path d="m12.5 12.5 5 5"/>
+          </svg>
+          <input id="search" type="search" placeholder="名前・役割・出典・ID で検索" aria-label="構成要素・関係・グループの検索" autocomplete="off">
+        </div>
+        <div id="results" role="status"></div>
+        <div class="catalog">
+          <h2>構成要素 <small>{{len .Nodes}}</small></h2>
+          {{template "list" .Nodes}}
+        </div>
+        <div class="catalog">
+          <h2>関係とデータの流れ <small>{{len .Edges}}</small></h2>
+          {{template "list" .Edges}}
+        </div>
+        <div class="catalog">
+          <h2>境界とグループ <small>{{len .Groups}}</small></h2>
+          {{template "list" .Groups}}
+        </div>
+        <div class="more">
+          <a href="#s_overview">概要と読み方</a>
+          <a href="#s_omitted">図に載せなかったもの</a>
+          <a href="#s_redraw">再描画</a>
+        </div>
+        <p class="note">{{.Preamble}}</p>
+      </section>
+      {{range .Panels}}
+      <section class="panel" id="{{.ID}}" data-at="{{.At}}" tabindex="-1">
+        <a class="back" href="#home">← 一覧に戻る</a>
+        {{with .Item}}
+        <div class="subject">
+          {{if eq .Kind "node"}}<img width="34" height="34" src="{{icon .Icon}}" alt="">{{end}}
+          <h2>{{.Name}}</h2>
+        </div>
+        <div class="meta">
+          <code>{{.ID}}</code>
+          {{if not .At}}<span class="badge">非表示</span>{{end}}
+          {{range .Marks}}<span class="badge {{.}}">{{.Label}}</span>{{end}}
+        </div>
+        {{if .Detail}}<p class="description">{{.Detail}}</p>{{end}}
+        {{else}}<h2>{{.Title}}</h2>{{end}}
+        {{if .Lead}}<p class="note">{{.Lead}}</p>{{end}}
+        {{template "list" .Entries}}
+        {{template "lines" .State}}
+        {{if .Evidence}}
+        <h3>根拠 <small>{{len .Evidence}}</small></h3>
+        {{template "lines" .Evidence}}
+        <h3>詳細</h3>
+        {{end}}
+        {{template "lines" .Lines}}
+        {{template "lines" .Display}}
+      </section>
+      {{end}}
+    </div>
+  </section>
+</main>
+<script>{{js}}</script>
+</body>
+</html>
+{{define "list" -}}
+{{if .}}<ul class="list">
+  {{range .}}<li>
+    <a href="#r_{{.Anchor}}" data-at="{{.At}}">
+      {{if eq .Kind "node"}}<img width="30" height="30" src="{{icon .Icon}}" alt="">
+      {{else}}<span class="symbol" aria-hidden="true">{{if eq .Kind "edge"}}→{{else}}▦{{end}}</span>{{end}}
+      <span class="names"><strong>{{.Name}}</strong>{{if .Detail}}<small>{{.Detail}}</small>{{end}}<code>{{.ID}}</code></span>
+      {{if not .At}}<span class="badge">非表示</span>{{end}}
+      {{range .Marks}}<span class="badge {{.}}">{{.Label}}</span>{{end}}
+      <span class="arrow" aria-hidden="true">›</span>
+    </a>
+  </li>{{end}}
+</ul>{{end}}
+{{- end}}
+{{define "lines" -}}
+{{if .}}<ul class="lines">
+  {{range .}}<li{{with anchor .}} id="r_{{.}}" tabindex="-1"{{end}}>
+    {{- range body . -}}
+      {{- if ref . -}}<a href="#r_{{ref .}}">{{label .}}</a>
+      {{- else if isCode . -}}<code>{{label .}}</code>
+      {{- else -}}{{label .}}{{- end -}}
+    {{- end -}}
+    {{template "lines" (children .)}}
+  </li>{{end}}
+</ul>{{end}}
+{{- end}}

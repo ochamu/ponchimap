@@ -135,13 +135,15 @@ ponchimap render
 
 `--environment` sets the environment of a new model. When the model exists, `import` ignores it and says so.
 
+If the user asks for an interactive or HTML report, add `--html .ponchimap/report.html` to each render, including layout retries. Give the user the path when it is saved. The HTML includes identifiers and hidden elements just like the Markdown report. Keep it in the private workspace. A render without this option leaves any earlier HTML unchanged.
+
 Fix every error, and run the three commands again. Each message says where the fault is, and most have a `hint` line. Three causes that the messages do not make plain:
 
 - `import.no_evidence`: a candidate with no evidence matches no node. Its identity differs from the other file's, or a file that no complete read has replaced names a node that left the config.
 - `import.acquisition_changed`: a file changed but kept its `acquisition.id`.
 - `render.missing_glyph`: a name, role, or label holds a character the bundled font lacks, such as an emoji. Replace it where it was written. For a findings file, rewrite the file with a new `acquisition.id` and import again.
 
-`output.not_ours` is the one error that you do not fix yourself: a file that ponchimap did not write is where the figure goes. Do not move or remove it. Ask the user whether to save the figure in another directory. With their answer, add `--output <directory>` to this and every later `ponchimap render`, and in steps 8 and 9 look at and name the figure in that directory.
+If `output.not_ours` identifies a file that ponchimap did not write, do not move or remove it. Ask the user for a different destination. For a figure use `--output <directory>`. For HTML use `--html <file>` under `.ponchimap/`. Keep that choice for later renders and use the new paths in steps 8 and 9.
 
 Warnings starting with `unverified.` and `coverage.` are expected, because they are the unverified points of the figure, and so is `import.incomplete_acquisition` for a file with `complete: false`. `import.removed` means that an element lost all its evidence: check that it really left the config. A warning about identities (`import.duplicate_identity`, `import.identity_conflict`, `import.ambiguous_identity`) means that two files describe one resource with different identities: fix them.
 

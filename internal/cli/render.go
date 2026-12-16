@@ -59,8 +59,11 @@ func draw(ctx context.Context, args []string, stdout io.Writer) (*drawing, outco
 	flags := newFlagSet("render")
 	in := addInputFlags(flags)
 	svgName, pngName := workspace.FigureBaseName+".svg", workspace.FigureBaseName+".png"
-	output := flags.String("output", workspace.DefaultFigureDir, "the `directory` that gets "+svgName+" and "+pngName+" (default "+workspace.DefaultFigureDir+")")
-	reportPath := flags.String("report", workspace.DefaultReport, "the report `file` (default "+workspace.DefaultReport+")")
+	output, reportPath := workspace.DefaultFigureDir, workspace.DefaultReport
+	var htmlPath string
+	addOutputPath(flags, &output, "output", "the `directory` that gets "+svgName+" and "+pngName+" (default "+workspace.DefaultFigureDir+")")
+	addOutputPath(flags, &reportPath, "report", "the Markdown report `file` (default "+workspace.DefaultReport+")")
+	addOutputPath(flags, &htmlPath, "html", "also save an interactive HTML report to `file` (e.g. .ponchimap/report.html). It contains identifiers. Keep it private.")
 	var override view.LayoutConfig
 	addLayoutFlags(flags, &override)
 	reroll := flags.Bool("reroll", false, fmt.Sprintf("draw with a newly picked TALA seed from 1 to %d and print it; the view config stays as it is", largestRerolledSeed))
@@ -70,13 +73,18 @@ func draw(ctx context.Context, args []string, stdout io.Writer) (*drawing, outco
 	if *reroll && override.Seed != 0 {
 		return nil, refused("--reroll picks the seed, so --seed cannot be given with it")
 	}
-	if o, stop := unnamed(in.modelPath(), flagPath{"--output", "directory", *output},
-		flagPath{"--report", "file", *reportPath}); stop {
+	if o, stop := unnamed(in.modelPath()); stop {
 		return nil, o
 	}
-	svgPath, pngPath := filepath.Join(*output, svgName), filepath.Join(*output, pngName)
+	if err := workspace.CheckOutputDir(output); err != nil {
+		return nil, refused("--output: %s", err)
+	}
+	svgPath, pngPath := filepath.Join(output, svgName), filepath.Join(output, pngName)
 	model, config := in.read()
-	outputs := []string{svgPath, pngPath, *reportPath}
+	outputs := []string{svgPath, pngPath, reportPath}
+	if htmlPath != "" {
+		outputs = append(outputs, htmlPath)
+	}
 	for _, path := range outputs {
 		outputs = append(outputs, workspace.TemporaryPath(path))
 	}
@@ -85,6 +93,11 @@ func draw(ctx context.Context, args []string, stdout io.Writer) (*drawing, outco
 	}
 	if path := notOurs(svgPath, pngPath); path != "" {
 		return nil, outcome{result: inputError, diagnostics: diag.List{notReplaced(path)}}
+	}
+	if htmlPath != "" && holds(htmlPath, isHTMLReport) == theirs {
+		d := notReplaced(htmlPath)
+		d.Hint = "Choose a new path for --html, such as .ponchimap/report.html."
+		return nil, outcome{result: inputError, diagnostics: diag.List{d}}
 	}
 	if *reroll {
 		override.Seed = view.Seed(1 + rand.Int64N(largestRerolledSeed))
@@ -105,7 +118,7 @@ func draw(ctx context.Context, args []string, stdout io.Writer) (*drawing, outco
 	var res *render.Result
 	renderer, err := newRenderer(set)
 	if err == nil {
-		res, err = renderer.Render(ctx, checked.Scene(), render.Options{Engine: layout.Engine, Seed: int64(layout.Seed)})
+		res, err = renderer.Render(ctx, checked.Scene(), render.Options{Engine: layout.Engine, Seed: int64(layout.Seed), WithMap: htmlPath != ""})
 	}
 	if err != nil {
 		problem, result := failure(err)
@@ -121,21 +134,22 @@ func draw(ctx context.Context, args []string, stdout io.Writer) (*drawing, outco
 	// One list gives the files, the artifacts, and the lines, so that the
 	// artifacts are in the order the files are saved.
 	d := &drawing{saved: outcome{diagnostics: pngProblem(res, pngPath)}}
-	for _, f := range []struct {
-		artifact
-		data []byte
-	}{
-		{artifact{Kind: "svg", Path: svgPath, Layout: &drawnWith}, marked(res.SVG)},
-		// Without a PNG the nil data has the PNG of an earlier render
-		// removed: it would show another figure than the new SVG.
-		{artifact{Kind: "png", Path: pngPath, Scale: res.PNGScale}, res.PNG},
-		{artifact{Kind: "report", Path: *reportPath}, evidence.Markdown()},
-	} {
-		d.files = append(d.files, workspace.File{Path: f.Path, Data: f.data})
-		if f.data != nil {
-			d.saved.artifacts = append(d.saved.artifacts, f.artifact)
+	add := func(f artifact, data []byte) {
+		d.files = append(d.files, workspace.File{Path: f.Path, Data: data})
+		if data != nil {
+			d.saved.artifacts = append(d.saved.artifacts, f)
 			d.saved.lines = append(d.saved.lines, "saved "+f.Path)
 		}
+	}
+	add(artifact{Kind: "svg", Path: svgPath, Layout: &drawnWith}, marked(res.SVG))
+	add(artifact{Kind: "png", Path: pngPath, Scale: res.PNGScale}, res.PNG)
+	add(artifact{Kind: "report", Path: reportPath}, evidence.Markdown())
+	if htmlPath != "" {
+		page, err := evidence.HTML(res)
+		if err != nil {
+			return nil, outcome{result: runError, diagnostics: append(list, defect("could not compose the HTML report"))}
+		}
+		add(artifact{Kind: "html", Path: htmlPath}, page)
 	}
 	if res.PNG == nil {
 		d.saved.result = partial

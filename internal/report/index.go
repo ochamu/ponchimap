@@ -25,6 +25,8 @@ type index struct {
 	// naming gives the coverage records that list an element under
 	// target_ids, in the order of the model.
 	naming map[string][]string
+	// Connections include relations folded into a card or hidden by a view.
+	connections map[string][]string
 }
 
 type owned struct {
@@ -36,7 +38,7 @@ func newIndex(m *model.Model) *index {
 	ix := &index{
 		m: m, nodes: map[string]*model.Node{}, edges: map[string]*model.Edge{},
 		evidence: map[string]owned{}, coverage: map[string]*model.Coverage{},
-		acquired: map[string][]string{}, covering: map[string][]string{}, naming: map[string][]string{},
+		acquired: map[string][]string{}, covering: map[string][]string{}, naming: map[string][]string{}, connections: map[string][]string{},
 	}
 	add := func(owner string, evs []model.Evidence) {
 		for i := range evs {
@@ -55,6 +57,9 @@ func newIndex(m *model.Model) *index {
 	for i := range m.Edges {
 		e := &m.Edges[i]
 		ix.edges[e.ID] = e
+		for _, end := range slices.Compact([]string{e.From, e.To}) {
+			ix.connections[end] = append(ix.connections[end], e.ID)
+		}
 		add(e.ID, e.Evidence)
 	}
 	for i := range m.Coverage {

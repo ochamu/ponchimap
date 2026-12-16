@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/ochamu/ponchimap/internal/diag"
+	"github.com/ochamu/ponchimap/internal/report"
 )
 
 // figureMark is in every SVG that render saves, right after the XML
@@ -15,25 +16,36 @@ import (
 // PNG beside it.
 var figureMark = []byte("<!-- ponchimap render wrote this file and replaces it on the next render -->")
 
-// marked is the SVG with figureMark in it.
-func marked(svg []byte) []byte {
-	at := 0
+func afterXMLDeclaration(svg []byte) int {
 	if bytes.HasPrefix(svg, []byte("<?xml")) {
 		if end := bytes.Index(svg, []byte("?>")); end >= 0 {
-			at = end + len("?>")
+			return end + len("?>")
 		}
 	}
+	return 0
+}
+
+func marked(svg []byte) []byte {
+	at := afterXMLDeclaration(svg)
 	return slices.Concat(svg[:at], figureMark, svg[at:])
+}
+
+func isFigure(head []byte) bool {
+	return bytes.HasPrefix(head[afterXMLDeclaration(head):], figureMark)
+}
+
+func isHTMLReport(head []byte) bool {
+	return bytes.HasPrefix(head, []byte(report.HTMLHeader))
 }
 
 // notOurs is the path of a figure file that render must not replace, or "".
 // That is an SVG without figureMark, or a PNG with no SVG beside it.
 func notOurs(svgPath, pngPath string) string {
-	switch holds(svgPath) {
+	switch holds(svgPath, isFigure) {
 	case theirs:
 		return svgPath
 	case nothing:
-		if holds(pngPath) != nothing {
+		if holds(pngPath, isFigure) != nothing {
 			return pngPath
 		}
 	}
@@ -52,7 +64,7 @@ const (
 
 // holds says whose file is at path. A file that cannot be read is taken for
 // the user's.
-func holds(path string) holding {
+func holds(path string, matches func([]byte) bool) holding {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return nothing
@@ -64,7 +76,7 @@ func holds(path string) holding {
 	defer f.Close()
 	head := make([]byte, 512)
 	n, _ := io.ReadFull(f, head)
-	if bytes.Contains(head[:n], figureMark) {
+	if matches(head[:n]) {
 		return ours
 	}
 	return theirs

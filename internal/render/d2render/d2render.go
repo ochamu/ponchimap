@@ -191,7 +191,14 @@ func (r *Renderer) Render(ctx context.Context, scene *view.Scene, opts render.Op
 	if err != nil {
 		return nil, fmt.Errorf("d2render: png: %w", err)
 	}
-	return &render.Result{SVG: svg, PNG: png, PNGScale: pngScale, PNGLimit: pngLimit(pngErr)}, nil
+	res := &render.Result{SVG: svg, PNG: png, PNGScale: pngScale, PNGLimit: pngLimit(pngErr)}
+	if opts.WithMap {
+		res.Map, err = imageMap(svg, scene)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 // compile lays the script out with one layout function and fails unless D2

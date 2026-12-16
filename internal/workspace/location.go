@@ -6,18 +6,55 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // SamePath also compares files that do not yet exist, by the directories
 // that contain them.
 func SamePath(first, second string) bool { return locate(first).is(locate(second)) }
 
-// CheckPaths rejects outputs that alias another path or pass through a
-// broken or cyclic link. Callers include temporary files in outputs and
-// omit unused inputs or supply an empty path for them.
+// CheckOutputDir ensures that the directory used by Join and MkdirAll
+// still names the directory the caller supplied to Rename.
+func CheckOutputDir(dir string) error {
+	clean := filepath.Clean(dir)
+	if clean == dir {
+		return nil
+	}
+	if !SamePath(dir, clean) {
+		return fmt.Errorf("ambiguous output directory %q", dir)
+	}
+	for {
+		parent, name := split(dir)
+		if name == ".." {
+			// MkdirAll skips the component needed to cross ".." at rename time.
+			if info, err := os.Stat(parent); err != nil || !info.IsDir() {
+				return fmt.Errorf("cannot resolve output directory %q", dir)
+			}
+		}
+		if parent == dir {
+			return nil
+		}
+		dir = parent
+	}
+}
+
+// CheckPaths rejects output files that alias another path, double as
+// directories or pass through a broken or cyclic link. Callers include
+// temporary files in outputs and omit unused inputs or supply an empty path
+// for them.
 func CheckPaths(inputs, outputs []string) error {
 	writes := make([]location, len(outputs))
+	needed := make([]string, 0, len(inputs)+len(outputs))
 	for i, path := range outputs {
+		dir, name := split(path)
+		if name == "" || name == "." || name == ".." {
+			return fmt.Errorf("output path %q must end with a file name", path)
+		}
+		if err := CheckOutputDir(dir); err != nil {
+			return err
+		}
+		needed = append(needed, dir)
 		writes[i] = entry(path)
 		if writes[i].existing == nil {
 			return fmt.Errorf("cannot resolve output path %q", path)
@@ -28,18 +65,35 @@ func CheckPaths(inputs, outputs []string) error {
 			}
 		}
 	}
-	for _, path := range inputs {
-		if path == "" {
-			continue
-		}
-		// A write harms an input that is a link in two places: the file the
-		// link leads to, and the link itself.
-		for _, read := range []location{locate(path), entry(path)} {
+
+	// Save may unlink a temporary name. Check every name needed to reach
+	// an input or output directory, including intermediate links that
+	// EvalSymlinks would skip.
+	needed = append(needed, inputs...)
+	checked := make(map[string]bool)
+	for len(needed) > 0 {
+		path := needed[0]
+		needed = needed[1:]
+		for path != "" && !checked[path] {
+			checked[path] = true
+			at := entry(path)
 			for i, write := range writes {
-				if read.is(write) {
-					return fmt.Errorf("input %q and output %q refer to the same file", path, outputs[i])
+				if at.is(write) {
+					return fmt.Errorf("output file %q would replace an input or a path needed by this command", outputs[i])
 				}
 			}
+			parent, _ := split(path)
+			if target, err := os.Readlink(path); err == nil {
+				// A cyclic relative link can grow a fresh path at each step.
+				if _, err := os.Stat(path); err != nil {
+					return fmt.Errorf("cannot resolve link %q", path)
+				}
+				if !filepath.IsAbs(target) {
+					target = parent + string(filepath.Separator) + target
+				}
+				needed = append(needed, target)
+			}
+			path = parent
 		}
 	}
 	return nil
@@ -96,6 +150,7 @@ func split(path string) (parent, name string) {
 }
 
 func (l location) is(other location) bool {
-	// A missing name may be created on a case-insensitive file system.
-	return os.SameFile(l.existing, other.existing) && strings.EqualFold(l.rest, other.rest)
+	// Until the file exists we cannot ask SameFile whether the volume
+	// equates case or composed and decomposed spellings of the same name.
+	return os.SameFile(l.existing, other.existing) && strings.EqualFold(norm.NFC.String(l.rest), norm.NFC.String(other.rest))
 }
